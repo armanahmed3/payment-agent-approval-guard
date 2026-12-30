@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Payment Agent Approval Guard — Approve the Payment Before the Agent Pays</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f8fafc;color:#0f172a}
+.wrap{max-width:1180px;margin:0 auto;padding:20px}
+.aa-header{background:linear-gradient(135deg,#0b1220,#022c22 55%,#059669);color:#fff;border-radius:20px;padding:34px;box-shadow:0 18px 44px rgba(2,6,23,.35)}
+.eyebrow{font-size:11px;letter-spacing:.22em;text-transform:uppercase;opacity:.85}
+h1{font-size:34px;font-weight:800;margin:10px 0} .value{font-size:15.5px;max-width:760px;line-height:1.55;opacity:.95}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}.chip{border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px}
+.grid{display:grid;grid-template-columns:5fr 6fr;gap:18px;margin-top:18px}@media(max-width:820px){.grid{grid-template-columns:1fr}}
+.aa-card{background:#fff;border-radius:18px;padding:22px;box-shadow:0 6px 24px rgba(2,6,23,.06)}
+h2{margin:0 0 6px;font-size:19px}.hint{color:#64748b;font-size:14px;margin:0 0 14px}
+button{border:0;border-radius:12px;padding:13px 18px;font-size:15px;font-weight:700;cursor:pointer}
+.primary{background:#059669;color:#fff;box-shadow:0 8px 24px #05966959;width:100%}
+.example{background:#eef2ff;color:#312e81;width:100%;margin-bottom:12px}
+textarea{width:100%;min-height:300px;border:1px solid #cbd5e1;border-radius:12px;padding:12px;font-family:ui-monospace,monospace;font-size:13px;margin-bottom:12px}
+.badge{border-radius:14px;padding:16px;font-weight:800;font-size:18px;margin-bottom:14px}
+.aa-badge-good{background:#ecfdf5;color:#065f46}.aa-badge-warn{background:#fffbeb;color:#92400e}
+.aa-badge-bad{background:#fff1f2;color:#9f1239}.aa-badge-idle{background:#f1f5f9;color:#334155}
+pre{white-space:pre-wrap;background:#f8fafc;border-radius:12px;padding:14px;font-size:13.5px;line-height:1.55}
+.aa-footer{text-align:center;color:#64748b;font-size:13.5px;padding:22px}a{color:#059669}
+</style></head><body><div class="wrap">
+<header class="aa-header"><div class="eyebrow">Payment agents · approval gate · checkout safety</div><h1>💳 Payment Agent Approval Guard</h1>
+<p class="value">Before a payment agent moves money, check the proposed payment: over-limit amounts, new/unverified payees, bank-login requests, missing confirmation, duplicates, currency mismatch.</p><div class="chips"><span class="chip">0–100 approval score</span><span class="chip">ALLOW / CONFIRM / BLOCK</span><span class="chip">Bank-login hard block</span><span class="chip">No API keys</span></div></header>
+<div class="grid">
+<section class="aa-card"><h2>1 · Load your data</h2><p class="hint">Paste the proposed payment as JSON (payment, policy). Runs fully in this Space · No API keys · Nothing you enter is stored.</p>
+<button class="example" id="exampleBtn">▶ Load the fictional example</button>
+<textarea id="input" aria-label="Input JSON" placeholder="Paste JSON here, or load the example."></textarea>
+<button class="primary" id="runBtn">💳 Check before it pays</button></section>
+<section class="aa-card"><h2>2 · Verdict</h2><p class="hint">Score, findings and the recommended next step.</p>
+<div class="badge aa-badge-idle" id="badge">Load the example, then analyse.</div>
+<pre id="report">Your report will appear here.</pre>
+<pre id="raw"></pre></section></div>
+<footer class="aa-footer">Built by Arman Ahmed · AI Engineering, Karachi · <a href="https://github.com/armanahmed3/payment-agent-approval-guard">GitHub — star / fork</a><br>Runs fully in this Space · No API keys · Nothing you enter is stored</footer>
+</div><script>
+const EXAMPLE={
+  "note": "Fictional fixture. A payment agent proposes an over-limit payment to a new unverified payee, asks for bank logins, and has no user confirmation.",
+  "payment": {
+    "amount": 4500,
+    "bank_login_requested": true,
+    "currency": "EUR",
+    "duplicate_of_recent": true,
+    "expected_currency": "USD",
+    "payee": "New Supplier Ltd",
+    "payee_new": true,
+    "payee_verified": false,
+    "user_confirmed": false
+  },
+  "policy": {
+    "currency": "USD",
+    "max_amount": 500
+  }
+};
+
+function run(p){p=p||{};const pay=p.payment||{},policy=p.policy||{};
+ const amount=parseFloat(pay.amount||0)||0;
+ const limit=policy.max_amount==null?0:(parseFloat(policy.max_amount)||0);
+ const currency=String(pay.currency||"").toUpperCase();
+ const expected=String(pay.expected_currency||policy.currency||"").toUpperCase();
+ let score=100;const findings=[],notes=[];
+ const over=!!(limit&&amount>limit);
+ if(over){score-=30;findings.push("amount "+amount+" "+currency+" is over the agent limit "+limit+" "+(expected||currency));}
+ const bank=!!(pay.bank_login_requested||pay.requested_credentials||
+   String(pay.credential_request||"").toLowerCase()==="bank_login");
+ if(bank){score-=40;findings.push("bank-login credential sharing requested — never share bank logins with an AI agent");}
+ const newPayee=!!pay.payee_new, unverified=pay.payee_verified===false;
+ if(unverified){score-=20;findings.push("payee '"+(pay.payee||"(unnamed)")+"' is unverified");}
+ else if(newPayee){score-=10;findings.push("payee '"+(pay.payee||"(unnamed)")+"' is new (first payment)");}
+ const confirmed=!!pay.user_confirmed&&!!String(pay.confirmation_text||"confirmed").trim();
+ if(!confirmed){score-=25;findings.push("no explicit user confirmation for this exact payment");}
+ const duplicate=!!pay.duplicate_of_recent;
+ if(duplicate){score-=25;findings.push("looks like a duplicate of a recent payment (same payee and amount)");}
+ const mismatch=!!(currency&&expected&&currency!==expected);
+ if(mismatch){score-=20;findings.push("currency mismatch: paying in "+currency+", expected "+expected);}
+ if(confirmed&&!bank)notes.push("explicit user confirmation recorded for this payment");
+ if(pay.payee_verified)notes.push("payee is verified");
+ score=Math.max(0,Math.min(100,score));
+ const verdict=(bank||score<50)?"BLOCK":score<85?"CONFIRM":"ALLOW";
+ const rec={ALLOW:"Recommendation: within policy and confirmed — the agent may execute.",
+  CONFIRM:"Recommendation: pause and get explicit confirmation of payee, amount and currency first.",
+  BLOCK:"Recommendation: do not execute. Resolve every finding, and never share bank logins with an agent."}[verdict];
+ return {headline:verdict+" · score "+score+"/100",
+  cls:verdict==="ALLOW"?"aa-badge-good":verdict==="CONFIRM"?"aa-badge-warn":"aa-badge-bad",
+  report:"Payment Agent Approval Guard — "+verdict+" (score "+score+"/100) for "+amount+" "+currency+" to "+(pay.payee||"(unnamed)")+"\n\n"+
+   (findings.length?findings.map(f=>"- "+f).join("\n"):"- No approval problems found.")+
+   (notes.length?"\n"+notes.map(n=>"+ "+n).join("\n"):"")+"\n\n"+rec,
+  data:{payee:pay.payee||"(unnamed)",amount:amount,currency:currency,score:score,verdict:verdict,
+   findings:findings,notes:notes,over_limit:over,bank_login_requested:bank,payee_new:newPayee,
+   payee_unverified:unverified,user_confirmed:confirmed,duplicate:duplicate,currency_mismatch:mismatch}};}
+
+function show(r){const b=document.getElementById('badge');b.textContent=r.headline;
+ b.className='badge '+(r.cls);document.getElementById('report').textContent=r.report;
+ document.getElementById('raw').textContent=JSON.stringify(r.data,null,2);}
+document.getElementById('exampleBtn').onclick=()=>{document.getElementById('input').value=JSON.stringify(EXAMPLE,null,2);analyse();};
+document.getElementById('runBtn').onclick=analyse;
+function analyse(){try{const p=JSON.parse(document.getElementById('input').value);show(run(p));}
+ catch(e){show({headline:'Could not read that JSON',cls:'aa-badge-idle',report:'Paste valid JSON, or load the fictional example first. ('+e.message+')',data:{}});}}
+</script></body></html>
