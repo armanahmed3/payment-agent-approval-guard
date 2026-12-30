@@ -1,0 +1,18 @@
+{
+  "note": "Fictional fixture. A payment agent proposes an over-limit payment to a new unverified payee, asks for bank logins, and has no user confirmation.",
+  "payment": {
+    "amount": 4500,
+    "bank_login_requested": true,
+    "currency": "EUR",
+    "duplicate_of_recent": true,
+    "expected_currency": "USD",
+    "payee": "New Supplier Ltd",
+    "payee_new": true,
+    "payee_verified": false,
+    "user_confirmed": false
+  },
+  "policy": {
+    "currency": "USD",
+    "max_amount": 500
+  }
+}
